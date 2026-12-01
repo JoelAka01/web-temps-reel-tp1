@@ -10,6 +10,9 @@ type Subscriber = {
 
 const subscribers = new Set<Subscriber>();
 
+const RETRY_MS = 5_000; // B3
+const HEARTBEAT_MS = 15_000; // B4 : bien en dessous des 30 s du proxy
+
 // Écrit un événement au format SSE : "event: <nom>\ndata: <json>\n\n"
 function send(res: Response, event: string, data: unknown): void {
   res.write(`event: ${event}\n`);
@@ -22,7 +25,15 @@ export function subscribe(req: Request, res: Response, orderId: number | null): 
     "Content-Type": "text/event-stream",
     "Cache-Control": "no-cache",
     Connection: "keep-alive",
+    "X-Accel-Buffering": "no", // évite la mise en tampon par un proxy nginx
   });
+
+  // B3 : le navigateur attendra 5 s avant chaque tentative de reconnexion.
+  res.write(`retry: ${RETRY_MS}\n\n`);
+
+  // B4 : un commentaire SSE (ligne commençant par ":") est ignoré par EventSource
+  // mais fait transiter des octets : la connexion n'est jamais inactive 30 s.
+  const heartbeat = setInterval(() => res.write(": ping\n\n"), HEARTBEAT_MS);
 
   const subscriber: Subscriber = { res, orderId };
   subscribers.add(subscriber);
@@ -30,6 +41,7 @@ export function subscribe(req: Request, res: Response, orderId: number | null): 
 
   // F8 : changement de page ou fermeture d'onglet -> le navigateur ferme la connexion.
   req.on("close", () => {
+    clearInterval(heartbeat);
     subscribers.delete(subscriber);
     console.log(`[SSE] abonné parti (${subscribers.size} restants)`);
   });
