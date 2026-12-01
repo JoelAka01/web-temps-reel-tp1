@@ -39,7 +39,13 @@ router.patch("/orders/:id", async (req: Request<{ id: string }>, res: Response) 
 
 // F7 : flux SSE global (toutes les commandes + le stock)
 router.get("/events", (req: Request, res: Response) => {
-  subscribe(req, res);
+  subscribe(req, res, null);
+});
+
+// F9 / F10 : flux SSE de suivi d'une seule commande
+router.get("/orders/:id/events", async (req: Request<{ id: string }>, res: Response) => {
+  const order = await findOrder(parseId(req.params.id)); // 400 / 404 avant d'ouvrir le flux
+  subscribe(req, res, order.id);
 });
 
 // Express 5 transmet automatiquement les erreurs des handlers async à ce middleware.
