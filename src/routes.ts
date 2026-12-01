@@ -1,0 +1,47 @@
+import { Router, Request, Response, NextFunction } from "express";
+import { getOrders, getProducts, getUsers } from "./db";
+import { ApiError, createOrder, findOrder } from "./orders";
+
+export const router = Router();
+
+function parseId(raw: string): number {
+  const id = Number(raw);
+  if (!Number.isInteger(id) || id <= 0) throw new ApiError(400, "Identifiant invalide");
+  return id;
+}
+
+router.get("/users", async (_req: Request, res: Response) => {
+  res.json(await getUsers());
+});
+
+router.get("/products", async (_req: Request, res: Response) => {
+  res.json(await getProducts());
+});
+
+router.get("/orders", async (_req: Request, res: Response) => {
+  res.json(await getOrders());
+});
+
+router.get("/orders/:id", async (req: Request<{ id: string }>, res: Response) => {
+  res.json(await findOrder(parseId(req.params.id)));
+});
+
+router.post("/orders", async (req: Request, res: Response) => {
+  const order = await createOrder(req.body);
+  res.status(201).json(order);
+});
+
+// Express 5 transmet automatiquement les erreurs des handlers async à ce middleware.
+export function errorHandler(err: unknown, _req: Request, res: Response, _next: NextFunction): void {
+  if (err instanceof ApiError) {
+    res.status(err.status).json({ error: err.message });
+    return;
+  }
+  // JSON mal formé dans le corps de la requête (levé par express.json())
+  if (err instanceof SyntaxError) {
+    res.status(400).json({ error: "JSON invalide" });
+    return;
+  }
+  console.error(err);
+  res.status(500).json({ error: "Erreur interne du serveur" });
+}
