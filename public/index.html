@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Boutique — suivi de commandes</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <h1>Boutique</h1>
+  <p class="connection">Flux temps réel global : <span id="connection">—</span></p>
+
+  <section>
+    <h2>Produits</h2>
+    <table>
+      <thead><tr><th>#</th><th>Produit</th><th>Stock</th></tr></thead>
+      <tbody id="products"></tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2>Nouvelle commande</h2>
+    <form id="order-form">
+      <label>Client <select name="userId" id="user-select"></select></label>
+      <label>Produit <select name="productId" id="product-select"></select></label>
+      <label>Quantité <input name="quantity" type="number" min="1" value="1" required></label>
+      <button type="submit">Commander</button>
+    </form>
+    <p id="form-message"></p>
+  </section>
+
+  <section>
+    <h2>Commandes</h2>
+    <table>
+      <thead><tr><th>#</th><th>Client</th><th>Produit</th><th>Qté</th><th>Statut</th><th>Actions</th></tr></thead>
+      <tbody id="orders"></tbody>
+    </table>
+  </section>
+
+  <script src="app.js"></script>
+</body>
+</html>
