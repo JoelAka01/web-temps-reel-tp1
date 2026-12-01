@@ -45,7 +45,7 @@ router.get("/events", (req: Request, res: Response) => {
 // F9 / F10 : flux SSE de suivi d'une seule commande
 router.get("/orders/:id/events", async (req: Request<{ id: string }>, res: Response) => {
   const order = await findOrder(parseId(req.params.id)); // 400 / 404 avant d'ouvrir le flux
-  subscribe(req, res, order.id);
+  subscribe(req, res, order);
 });
 
 // Express 5 transmet automatiquement les erreurs des handlers async à ce middleware.

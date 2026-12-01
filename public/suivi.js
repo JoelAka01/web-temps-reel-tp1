@@ -78,6 +78,15 @@ async function init() {
     showStatus(data.status);
     log("Commande annulée");
   });
+
+  // B2 : la commande est livrée ou annulée, le serveur clôt le flux.
+  // close() empêche EventSource de tenter une reconnexion.
+  source.addEventListener("end", (e) => {
+    source.close();
+    const data = JSON.parse(e.data);
+    setConnection("terminée (commande " + labels[data.status].toLowerCase() + ")");
+    log("Fin du suivi");
+  });
 }
 
 init();

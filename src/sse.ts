@@ -1,5 +1,5 @@
 import { Request, Response } from "express";
-import { Order, Product } from "./types";
+import { Order, Product, Status } from "./types";
 import { db } from "./db";
 
 // Un abonné = une réponse HTTP laissée ouverte.
@@ -7,6 +7,7 @@ import { db } from "./db";
 type Subscriber = {
   res: Response;
   orderId: number | null;
+  heartbeat: NodeJS.Timeout;
 };
 
 type OrderEventName = "order-created" | "order-status" | "order-cancelled";
@@ -36,6 +37,11 @@ function lastId(): number {
   return history.length > 0 ? history[history.length - 1].id : 0;
 }
 
+// B2 : une commande livrée ou annulée n'évoluera plus.
+function isFinal(status: Status): boolean {
+  return status === "delivered" || status === "cancelled";
+}
+
 // Écrit un événement au format SSE : "id: <n>\nevent: <nom>\ndata: <json>\n\n"
 function send(res: Response, stored: StoredEvent): void {
   res.write(`id: ${stored.id}\n`);
@@ -45,8 +51,8 @@ function send(res: Response, stored: StoredEvent): void {
 
 // Un abonné est concerné par un événement si c'est le flux global,
 // ou si l'événement porte sur sa commande (le tri est fait ici, côté serveur : F10).
-function concerns(sub: Subscriber, stored: StoredEvent): boolean {
-  return sub.orderId === null || sub.orderId === stored.orderId;
+function concerns(orderId: number | null, stored: StoredEvent): boolean {
+  return orderId === null || orderId === stored.orderId;
 }
 
 function parseLastEventId(req: Request): number | null {
@@ -55,8 +61,35 @@ function parseLastEventId(req: Request): number | null {
   return header !== undefined && Number.isInteger(id) && id >= 0 ? id : null;
 }
 
-// Ouvre un flux SSE et enregistre l'abonné jusqu'à sa déconnexion.
-export function subscribe(req: Request, res: Response, orderId: number | null): void {
+function removeSubscriber(sub: Subscriber): void {
+  clearInterval(sub.heartbeat);
+  if (subscribers.delete(sub)) {
+    console.log(`[SSE] abonné parti (${subscribers.size} restants)`);
+  }
+}
+
+// B2 : événement "end" pour que la page ferme son EventSource, puis fin de la réponse.
+function endStream(res: Response, order: Order): void {
+  res.write(`event: end\ndata: ${JSON.stringify({ orderId: order.id, status: order.status })}\n\n`);
+  res.end();
+}
+
+// Ouvre un flux SSE. order = null pour le flux global, sinon la commande suivie.
+export function subscribe(req: Request, res: Response, order: Order | null): void {
+  const orderId = order ? order.id : null;
+
+  // B1 : à la reconnexion, EventSource renvoie l'en-tête Last-Event-ID.
+  // On ne rejouera que les événements manqués qui concernent cet abonné.
+  const lastEventId = parseLastEventId(req);
+  const missed = lastEventId === null ? [] : history.filter((e) => e.id > lastEventId && concerns(orderId, e));
+
+  // B2 : commande déjà terminée et rien à rattraper -> 204 No Content.
+  // D'après la spécification, EventSource arrête alors définitivement de se reconnecter.
+  if (order && isFinal(order.status) && missed.length === 0) {
+    res.status(204).end();
+    return;
+  }
+
   res.writeHead(200, {
     "Content-Type": "text/event-stream",
     "Cache-Control": "no-cache",
@@ -67,35 +100,30 @@ export function subscribe(req: Request, res: Response, orderId: number | null): 
   // B3 : le navigateur attendra 5 s avant chaque tentative de reconnexion.
   res.write(`retry: ${RETRY_MS}\n\n`);
 
-  const subscriber: Subscriber = { res, orderId };
-
-  // B1 : à la reconnexion, EventSource renvoie l'en-tête Last-Event-ID.
-  const lastEventId = parseLastEventId(req);
-  if (lastEventId !== null) {
-    // On rejoue uniquement les événements manqués qui concernent cet abonné.
-    for (const stored of history) {
-      if (stored.id > lastEventId && concerns(subscriber, stored)) send(res, stored);
-    }
-  } else {
+  if (lastEventId === null) {
     // Première connexion : un bloc ne contenant qu'un "id" met à jour lastEventId
     // côté navigateur sans déclencher d'événement. Ainsi, même si la connexion coupe
     // avant le premier événement, la reconnexion enverra un Last-Event-ID.
     res.write(`id: ${lastId()}\n\n`);
+  }
+  for (const stored of missed) send(res, stored);
+
+  // La commande s'est terminée pendant la coupure : on a rattrapé les événements, on clôt.
+  if (order && isFinal(order.status)) {
+    endStream(res, order);
+    return;
   }
 
   // B4 : un commentaire SSE (ligne commençant par ":") est ignoré par EventSource
   // mais fait transiter des octets : la connexion n'est jamais inactive 30 s.
   const heartbeat = setInterval(() => res.write(": ping\n\n"), HEARTBEAT_MS);
 
+  const subscriber: Subscriber = { res, orderId, heartbeat };
   subscribers.add(subscriber);
   console.log(`[SSE] nouvel abonné ${orderId === null ? "global" : `commande ${orderId}`} (${subscribers.size} au total)`);
 
   // F8 : changement de page ou fermeture d'onglet -> le navigateur ferme la connexion.
-  req.on("close", () => {
-    clearInterval(heartbeat);
-    subscribers.delete(subscriber);
-    console.log(`[SSE] abonné parti (${subscribers.size} restants)`);
-  });
+  req.on("close", () => removeSubscriber(subscriber));
 }
 
 function broadcast(event: StoredEvent["event"], orderId: number | null, data: StoredEvent["data"]): void {
@@ -104,13 +132,23 @@ function broadcast(event: StoredEvent["event"], orderId: number | null, data: St
   db.push("/events[]", stored).catch((err) => console.error(err));
 
   for (const sub of subscribers) {
-    if (concerns(sub, stored)) send(sub.res, stored);
+    if (concerns(sub.orderId, stored)) send(sub.res, stored);
   }
 }
 
 // F7 : événements des commandes...
 export function broadcastOrder(event: OrderEventName, order: Order): void {
   broadcast(event, order.id, { ...order });
+
+  // B2 : les flux de suivi d'une commande livrée ou annulée sont terminés.
+  if (isFinal(order.status)) {
+    for (const sub of subscribers) {
+      if (sub.orderId === order.id) {
+        endStream(sub.res, order);
+        removeSubscriber(sub);
+      }
+    }
+  }
 }
 
 // ...distincts des événements de stock (envoyés au flux global uniquement).
