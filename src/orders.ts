@@ -104,5 +104,30 @@ export async function updateOrderStatus(id: number, body: unknown): Promise<Orde
   order.status = requested;
   await saveOrders(orders);
   broadcastOrder(requested === "cancelled" ? "order-cancelled" : "order-status", order);
+  if (requested === "shipped") scheduleDelivery(order.id);
   return order;
+}
+
+// F5 : livraison automatique 20 secondes après l'expédition.
+const DELIVERY_DELAY_MS = 20_000;
+
+function scheduleDelivery(orderId: number): void {
+  setTimeout(async () => {
+    try {
+      // Même chemin qu'une requête PATCH : contrôle de transition + diffusion SSE.
+      await updateOrderStatus(orderId, { status: "delivered" });
+      console.log(`[livraison] commande ${orderId} livrée automatiquement`);
+    } catch (err) {
+      // Déjà livrée manuellement entre-temps : rien à faire.
+      if (!(err instanceof ApiError)) console.error(err);
+    }
+  }, DELIVERY_DELAY_MS);
+}
+
+// Au démarrage, les commandes encore expédiées sont reprogrammées (le délai repart de 20 s).
+export async function resumeDeliveries(): Promise<void> {
+  const orders = await getOrders();
+  for (const order of orders) {
+    if (order.status === "shipped") scheduleDelivery(order.id);
+  }
 }
