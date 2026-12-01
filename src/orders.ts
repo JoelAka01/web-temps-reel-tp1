@@ -1,5 +1,6 @@
 import { Order, Status } from "./types";
 import { getOrders, getProducts, getUsers, saveOrders, saveProducts } from "./db";
+import { broadcastOrder, broadcastStock } from "./sse";
 
 // Erreur métier portant le code HTTP à renvoyer au client.
 export class ApiError extends Error {
@@ -54,6 +55,8 @@ export async function createOrder(body: unknown): Promise<Order> {
   orders.push(order);
   await saveOrders(orders);
 
+  broadcastOrder("order-created", order);
+  broadcastStock(product);
   return order;
 }
 
@@ -92,6 +95,7 @@ export async function updateOrderStatus(id: number, body: unknown): Promise<Orde
     if (product) {
       product.stock += order.quantity;
       await saveProducts(products);
+      broadcastStock(product);
     }
   } else if (nextStatus[order.status] !== requested) {
     throw new ApiError(409, `Transition interdite : "${order.status}" -> "${requested}"`);
@@ -99,5 +103,6 @@ export async function updateOrderStatus(id: number, body: unknown): Promise<Orde
 
   order.status = requested;
   await saveOrders(orders);
+  broadcastOrder(requested === "cancelled" ? "order-cancelled" : "order-status", order);
   return order;
 }

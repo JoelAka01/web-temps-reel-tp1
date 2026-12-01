@@ -1,6 +1,7 @@
 import { Router, Request, Response, NextFunction } from "express";
 import { getOrders, getProducts, getUsers } from "./db";
 import { ApiError, createOrder, findOrder, updateOrderStatus } from "./orders";
+import { subscribe } from "./sse";
 
 export const router = Router();
 
@@ -34,6 +35,11 @@ router.post("/orders", async (req: Request, res: Response) => {
 // F3 (avancer d'un statut) et F4 (annuler) : { "status": "shipped" | "delivered" | "cancelled" }
 router.patch("/orders/:id", async (req: Request<{ id: string }>, res: Response) => {
   res.json(await updateOrderStatus(parseId(req.params.id), req.body));
+});
+
+// F7 : flux SSE global (toutes les commandes + le stock)
+router.get("/events", (req: Request, res: Response) => {
+  subscribe(req, res);
 });
 
 // Express 5 transmet automatiquement les erreurs des handlers async à ce middleware.
