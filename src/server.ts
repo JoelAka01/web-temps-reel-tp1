@@ -2,11 +2,13 @@ import express from "express";
 import { initDb } from "./db";
 import { router, errorHandler } from "./routes";
 import { resumeDeliveries } from "./orders";
+import { initSse } from "./sse";
 
 const PORT = 3000;
 
 async function main(): Promise<void> {
   await initDb();
+  await initSse();
   await resumeDeliveries();
 
   const app = express();
