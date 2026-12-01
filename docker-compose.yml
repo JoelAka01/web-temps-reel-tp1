@@ -1,0 +1,12 @@
+services:
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+    volumes:
+      # Volume nommé : data/db.json survit à l'arrêt / la recréation du conteneur (F1)
+      - db-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  db-data:
