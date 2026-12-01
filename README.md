@@ -1,6 +1,6 @@
 # Web Temps Réel — TP noté 1 : suivi de commandes en direct (SSE)
 
-**Dépôt Git : https://github.com/joelAka01/web-temps-reel-tp1**
+**Dépôt Git : https://github.com/JoelAka01/web-temps-reel-tp1**
 
 Suivi de commandes d'une boutique en ligne. Les commandes sont créées et modifiées par une
 API REST ; une page de suivi affiche l'état d'une commande et se met à jour en direct grâce
