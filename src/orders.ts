@@ -1,4 +1,4 @@
-import { Order } from "./types";
+import { Order, Status } from "./types";
 import { getOrders, getProducts, getUsers, saveOrders, saveProducts } from "./db";
 
 // Erreur métier portant le code HTTP à renvoyer au client.
@@ -54,5 +54,50 @@ export async function createOrder(body: unknown): Promise<Order> {
   orders.push(order);
   await saveOrders(orders);
 
+  return order;
+}
+
+// F3 : statut suivant autorisé pour chaque statut (une seule étape, jamais de retour).
+const nextStatus: Record<Status, Status | null> = {
+  preparing: "shipped",
+  shipped: "delivered",
+  delivered: null,
+  cancelled: null,
+};
+
+const allStatuses: Status[] = ["preparing", "shipped", "delivered", "cancelled"];
+
+function isStatus(value: unknown): value is Status {
+  return typeof value === "string" && allStatuses.includes(value as Status);
+}
+
+// F3 / F4 : change le statut d'une commande si la transition est autorisée.
+export async function updateOrderStatus(id: number, body: unknown): Promise<Order> {
+  const requested = typeof body === "object" && body !== null ? (body as Record<string, unknown>).status : undefined;
+  if (!isStatus(requested)) {
+    throw new ApiError(400, `status doit valoir l'une de ces valeurs : ${allStatuses.join(", ")}`);
+  }
+
+  const orders = await getOrders();
+  const order = orders.find((o) => o.id === id);
+  if (!order) throw new ApiError(404, `Commande ${id} introuvable`);
+
+  if (requested === "cancelled") {
+    // F4 : annulation possible uniquement en préparation, le stock est rendu.
+    if (order.status !== "preparing") {
+      throw new ApiError(409, `Impossible d'annuler une commande au statut "${order.status}"`);
+    }
+    const products = await getProducts();
+    const product = products.find((p) => p.id === order.productId);
+    if (product) {
+      product.stock += order.quantity;
+      await saveProducts(products);
+    }
+  } else if (nextStatus[order.status] !== requested) {
+    throw new ApiError(409, `Transition interdite : "${order.status}" -> "${requested}"`);
+  }
+
+  order.status = requested;
+  await saveOrders(orders);
   return order;
 }
